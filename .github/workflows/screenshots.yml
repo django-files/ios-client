@@ -13,7 +13,7 @@ permissions:
 jobs:
   screenshots:
     name: "Screenshots (${{ matrix.device }})"
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     strategy:
       matrix:
@@ -45,7 +45,7 @@ jobs:
           echo "${{ secrets.GOOGLE_SERVICES }}" | base64 --decode > "Django Files/GoogleService-Info.plist"
 
       - name: "Select Xcode"
-        run: sudo xcode-select --switch /Applications/Xcode_26.4.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: "Capture Screenshots"
         run: bundle exec fastlane screenshots
@@ -70,7 +70,7 @@ jobs:
 
   upload:
     name: "Upload to App Store Connect"
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     needs: [screenshots]
     if: ${{ !cancelled() && needs.screenshots.result != 'skipped' }}
@@ -99,7 +99,7 @@ jobs:
           merge-multiple: true
 
       - name: "Select Xcode"
-        run: sudo xcode-select --switch /Applications/Xcode_26.4.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: "Upload Screenshots to App Store Connect"
         run: bundle exec fastlane upload_screenshots
