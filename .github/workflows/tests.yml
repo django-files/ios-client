@@ -15,31 +15,43 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: "Tests"
-    runs-on: ["macos-15"]
+    runs-on: macos-26
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
-
-      - name: "Add Match Repo SSH Key"
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ssh-private-key: ${{ secrets.SSH_KEY }}
+          persist-credentials: false
+
+      - name: "Set up Ruby and install the locked bundle"
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
 
       - name: "Google Services File"
         run: |
           echo "${{ secrets.GOOGLE_SERVICES }}" | base64 --decode > "Django Files/GoogleService-Info.plist"
 
-      - name: "Install iOS 18.3 Platform"
+      - name: "Select Xcode"
+        run: sudo xcode-select --switch /Applications/Xcode_26.4.app
+
+      - name: "Install the minimum supported iOS runtime if needed"
         run: |
-          sudo xcode-select --switch /Applications/Xcode_26.0.app
-          # sudo xcodebuild -downloadPlatform iOS
-          # sudo xcodebuild -downloadPlatform iOS -platform iOS -version 18.4
+          if ! xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-18-6" and .isAvailable)' >/dev/null; then
+            xcodebuild -downloadPlatform iOS -buildVersion 18.6
+          fi
+          if ! xcrun simctl list devices available --json | jq -e '.devices["com.apple.CoreSimulator.SimRuntime.iOS-18-6"][]? | select(.name == "iPhone 16")' >/dev/null; then
+            xcrun simctl create "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-6
+          fi
 
       - name: "Fastlane Tests"
-        run: fastlane tests
+        run: bundle exec fastlane tests
         env:
           CI: true

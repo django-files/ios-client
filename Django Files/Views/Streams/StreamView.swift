@@ -541,11 +541,11 @@ struct StreamView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(
+        .background {
             LinearGradient(colors: [.clear, .black.opacity(0.4)],
                            startPoint: .top, endPoint: .bottom)
-            .opacity(showChatDrawer ? 0 : 1)
-        )
+                .opacity(showChatDrawer ? 0 : 1)
+        }
     }
 
     // MARK: - Shared Video Content

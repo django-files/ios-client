@@ -7,6 +7,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   screenshots:
     name: "Screenshots (${{ matrix.device }})"
@@ -23,7 +26,19 @@ jobs:
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Ruby"
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+
+      - name: "Install the locked bundle"
+        env:
+          BUNDLE_FROZEN: 'true'
+        run: bundle install
 
       - name: "Google Services File"
         run: |
@@ -33,7 +48,7 @@ jobs:
         run: sudo xcode-select --switch /Applications/Xcode_26.4.app
 
       - name: "Capture Screenshots"
-        run: fastlane screenshots
+        run: bundle exec fastlane screenshots
         env:
           SNAPSHOT_DEVICE: ${{ matrix.device }}
           SCREENSHOT_SERVER_URL: ${{ secrets.SCREENSHOT_SERVER_URL }}
@@ -42,14 +57,14 @@ jobs:
 
       - name: "Upload Screenshots"
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots-${{ matrix.device }}
           path: "fastlane/screenshots"
 
       - name: "Send Failure Notification"
         if: failure()
-        uses: sarisia/actions-status-discord@v1
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
 
@@ -62,10 +77,22 @@ jobs:
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Ruby"
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+
+      - name: "Install the locked bundle"
+        env:
+          BUNDLE_FROZEN: 'true'
+        run: bundle install
 
       - name: "Download All Screenshots"
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: screenshots-*
           path: "fastlane/screenshots"
@@ -75,7 +102,7 @@ jobs:
         run: sudo xcode-select --switch /Applications/Xcode_26.4.app
 
       - name: "Upload Screenshots to App Store Connect"
-        run: fastlane upload_screenshots
+        run: bundle exec fastlane upload_screenshots
         env:
           ASC_API_ID: ${{ secrets.ASC_API_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -83,6 +110,6 @@ jobs:
 
       - name: "Send Failure Notification"
         if: failure()
-        uses: sarisia/actions-status-discord@v1
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}

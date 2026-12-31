@@ -479,7 +479,6 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				4C82CB4F2D62372200C0893B /* XCRemoteSwiftPackageReference "swift-http-types" */,
-				4CE57E892D7C9EB70073CFC1 /* XCRemoteSwiftPackageReference "fastlane" */,
 				A2DF11D32DDA12CA0096E7C4 /* XCRemoteSwiftPackageReference "highlightswift" */,
 				A21CC8832DEB950C00EF776C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				A223805D2DFD335A00A544A0 /* XCRemoteSwiftPackageReference "FLAnimatedImage" */,
@@ -1199,23 +1198,16 @@
 			repositoryURL = "https://github.com/apple/swift-http-types.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.3.1;
-			};
-		};
-		4CE57E892D7C9EB70073CFC1 /* XCRemoteSwiftPackageReference "fastlane" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/fastlane/fastlane";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.226.0;
+				minimumVersion = 1.9.0;
 			};
 		};
 		A21CC8832DEB950C00EF776C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			traits = ();
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 11.13.0;
+				minimumVersion = 13.3.0;
 			};
 		};
 		A223805D2DFD335A00A544A0 /* XCRemoteSwiftPackageReference "FLAnimatedImage" */ = {
@@ -1231,7 +1223,7 @@
 			repositoryURL = "https://github.com/shogo4405/HaishinKit.swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.2.5;
+				minimumVersion = 2.3.3;
 			};
 		};
 		A2DF11D32DDA12CA0096E7C4 /* XCRemoteSwiftPackageReference "highlightswift" */ = {
@@ -1239,7 +1231,7 @@
 			repositoryURL = "https://github.com/appstefan/highlightswift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.9;
+				minimumVersion = 1.2.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

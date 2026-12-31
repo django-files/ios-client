@@ -19,14 +19,18 @@ jobs:
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: "Draft Release Action"
         id: draft
-        uses: cssnr/draft-release-action@master
+        uses: cssnr/draft-release-action@c65ca25ecd6e0307a201865b2706285ebb2e17d6 # v0.2.0
         with:
           identifier: "beta"
 
       - name: "Process Release Draft URL"
+        env:
+          RELEASE_DRAFT_URL: ${{ steps.draft.outputs.url }}
         run: |
-          echo "url: ${{ steps.draft.outputs.url }}"
+          printf 'url: %s\n' "$RELEASE_DRAFT_URL"
