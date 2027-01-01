@@ -10,11 +10,15 @@ concurrency:
 
 env:
   command: ${{ github.event.release.prerelease && 'beta' || 'push_appstore' }}
+  # Fresh Xcode 27 runners can take well over fastlane's default (3s x4 retries)
+  # for `xcodebuild -showBuildSettings` right after package resolution.
+  FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+  FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "4"
 
 jobs:
   publish:
     name: "Publish"
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       contents: write
@@ -59,7 +63,7 @@ jobs:
           echo "${{ secrets.GOOGLE_SERVICES }}" | base64 --decode > "Django Files/GoogleService-Info.plist"
 
       - name: "Select Xcode"
-        run: sudo xcode-select --switch /Applications/Xcode_26.4.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: "Fastlane ${{ env.command }}"
         run: bundle exec fastlane "$command"
