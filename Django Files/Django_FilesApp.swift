@@ -204,7 +204,6 @@ struct Django_FilesApp: App {
                     uploadProgressManager.appWillResignActive()
                 case .background:
                     biometricLockManager.recordBackgrounded()
-                    uploadProgressManager.appDidEnterBackground()
                 @unknown default:
                     break
                 }

@@ -60,8 +60,14 @@ final class UploadProgressManager: ObservableObject {
 
     /// Request the activity before the app enters the background, while ActivityKit permits it.
     func appWillResignActive() {
-        guard !uploads.isEmpty, activity == nil else { return }
-        startActivity()
+        guard !uploads.isEmpty else { return }
+        if backgroundTask == .invalid {
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish uploads") { [weak self] in
+                self?.endActivity()
+                self?.endBackgroundTime()
+            }
+        }
+        if activity == nil { startActivity() }
     }
 
     /// Call when the app returns to the foreground. The in-app accessory bar takes over,
@@ -77,14 +83,6 @@ final class UploadProgressManager: ObservableObject {
             for activity in remainingActivities {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
-        }
-    }
-
-    func appDidEnterBackground() {
-        guard !uploads.isEmpty, backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish uploads") { [weak self] in
-            self?.endActivity()
-            self?.endBackgroundTime()
         }
     }
 
