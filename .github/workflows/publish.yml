@@ -10,6 +10,10 @@ concurrency:
 
 env:
   command: ${{ github.event.release.prerelease && 'beta' || 'push_appstore' }}
+  # Fresh Xcode 27 runners can take well over fastlane's default (3s x4 retries)
+  # for `xcodebuild -showBuildSettings` right after package resolution.
+  FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+  FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "4"
 
 jobs:
   publish:
