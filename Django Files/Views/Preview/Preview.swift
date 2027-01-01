@@ -345,7 +345,7 @@ struct PageViewController: UIViewControllerRepresentable {
             let file = parent.files[index]
             let contentPreview = ContentPreview(
                 mimeType: file.mime,
-                fileURL: URL(string: parent.redirectURLs[file.raw] ?? file.raw)!,
+                fileURL: URL(string: parent.redirectURLs[file.raw] ?? file.rawURLWithPassword())!,
                 file: file,
                 showFileInfo: parent.showFileInfo,
                 selectedFileDetails: parent.$selectedFileDetails,
@@ -370,14 +370,14 @@ struct PageViewController: UIViewControllerRepresentable {
                 return
             }
             
-            let urlString = parent.redirectURLs[file.raw] ?? file.raw
+            let urlString = parent.redirectURLs[file.raw] ?? file.rawURLWithPassword()
             guard let url = URL(string: urlString) else { return }
-            
+
             // Check if content is already cached
             if ImageCache.shared.getContent(for: url.absoluteString) != nil {
                 return
             }
-            
+
             // Preload the content
             do {
                 let _ = try await CachedContentLoader.loadContent(from: url)
@@ -561,8 +561,7 @@ struct FilePreviewView: View {
             return
         }
         
-        // Get the redirect URL if available, otherwise use the raw URL
-        let urlString = redirectURLs[file.raw] ?? file.raw
+        let urlString = redirectURLs[file.raw] ?? file.rawURLWithPassword()
         guard let url = URL(string: urlString) else { return }
         
         // Check if content is already cached
@@ -842,23 +841,26 @@ struct FilePreviewView: View {
         }
         
         // For deep link previews without a server session, use the raw URL directly
+        // (carrying the file password so password-protected files aren't gated).
         if server.wrappedValue == nil {
-            redirectURLs[file.raw] = file.raw
+            redirectURLs[file.raw] = file.rawURLWithPassword()
             return
         }
-        
+
         guard let serverURL = URL(string: file.url)?.host else {
             return
         }
-        
+
         let baseURL = URL(string: "https://\(serverURL)")!
-        let api = DFAPI(url: baseURL, token: "")  // Token will be handled by cookies
-        
-        if let redirectURL = await api.checkRedirect(url: file.raw) {
+        // Authenticate the redirect probe with the session token so private and
+        // password-protected files resolve to their signed URL instead of 403ing.
+        let api = DFAPI(url: baseURL, token: server.wrappedValue?.token ?? "")
+
+        if let redirectURL = await api.checkRedirect(url: file.rawURLWithPassword()) {
             redirectURLs[file.raw] = redirectURL
         } else {
-            // If redirect fails, use the original URL
-            redirectURLs[file.raw] = file.raw
+            // If redirect fails, use the original URL (with password when set).
+            redirectURLs[file.raw] = file.rawURLWithPassword()
         }
     }
     

@@ -8,6 +8,11 @@ import DFUploadShared
 import SwiftUI
 import WidgetKit
 
+private extension DFUploadActivityAttributes.ContentState {
+    var completionSymbol: String { uploadedCount == totalCount ? "checkmark.circle.fill" : "exclamationmark.circle.fill" }
+    var completionColor: Color { uploadedCount == totalCount ? .green : .orange }
+}
+
 struct DFUploadWidgetLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DFUploadActivityAttributes.self) { context in
@@ -46,13 +51,13 @@ struct DFUploadLockScreenView: View {
             ZStack {
                 Circle()
                     .fill(context.state.isComplete
-                          ? Color.green.opacity(0.15)
+                          ? context.state.completionColor.opacity(0.15)
                           : Color.accentColor.opacity(0.12))
                     .frame(width: 48, height: 48)
                 if context.state.isComplete {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: context.state.completionSymbol)
                         .font(.system(size: 26))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(context.state.completionColor)
                 } else {
                     Image(systemName: "icloud.and.arrow.up")
                         .font(.system(size: 20))
@@ -64,21 +69,22 @@ struct DFUploadLockScreenView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 if context.state.isComplete {
-                    Text("Upload complete")
+                    Text(context.state.uploadedCount == context.state.totalCount ? "Upload complete" : "Upload incomplete")
                         .font(.subheadline.weight(.semibold))
-                    if context.state.copiedURL != nil {
-                        Text(context.attributes.albumName.map { "Album link for \($0) copied" }
-                             ?? "Link copied to clipboard")
+                    if context.state.uploadedCount != context.state.totalCount {
+                        Text("\(context.state.uploadedCount) of \(context.state.totalCount) uploaded")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 } else {
                     Text(uploadingTitle(context))
                         .font(.subheadline.weight(.semibold))
-                    Text(context.attributes.serverHost)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if let serverHost = context.attributes.serverHost {
+                        Text(serverHost)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     ProgressView(value: context.state.progress)
                         .tint(Color.accentColor)
                         .padding(.top, 2)
@@ -95,10 +101,9 @@ struct DFUploadLockScreenView: View {
         }
     }
 
-    private func uploadingTitle(_ ctx: ActivityViewContext<DFUploadActivityAttributes>) -> String {
+    private func uploadingTitle(_ ctx: ActivityViewContext<DFUploadActivityAttributes>) -> LocalizedStringKey {
         let n = ctx.state.totalCount
         if n == 1 { return "Uploading…" }
-        if let album = ctx.attributes.albumName { return "Uploading \(n) files to \(album)…" }
         return "Uploading \(n) files…"
     }
 }
@@ -111,8 +116,8 @@ struct DFExpandedLeading: View {
         HStack(spacing: 8) {
             ZStack {
                 if context.state.isComplete {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Image(systemName: context.state.completionSymbol)
+                        .foregroundStyle(context.state.completionColor)
                         .font(.title3)
                 } else {
                     Image(systemName: "icloud.and.arrow.up")
@@ -127,10 +132,12 @@ struct DFExpandedLeading: View {
                 Text("Django Files")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.white)
-                Text(context.attributes.serverHost)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
+                if let serverHost = context.attributes.serverHost {
+                    Text(serverHost)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.leading, 4)
@@ -140,12 +147,7 @@ struct DFExpandedLeading: View {
 struct DFExpandedTrailing: View {
     let context: ActivityViewContext<DFUploadActivityAttributes>
     var body: some View {
-        if context.state.isComplete {
-            Image(systemName: "checkmark")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.green)
-                .padding(.trailing, 4)
-        } else {
+        if !context.state.isComplete {
             VStack(alignment: .trailing, spacing: 1) {
                 Text("\(Int(context.state.progress * 100))%")
                     .font(.caption.monospacedDigit().weight(.semibold))
@@ -163,8 +165,8 @@ struct DFExpandedBottom: View {
     let context: ActivityViewContext<DFUploadActivityAttributes>
     var body: some View {
         if context.state.isComplete {
-            if context.state.copiedURL != nil {
-                Label("Link copied to clipboard", systemImage: "doc.on.clipboard")
+            if context.state.uploadedCount != context.state.totalCount {
+                Text("\(context.state.uploadedCount) of \(context.state.totalCount) uploaded")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
                     .padding(.bottom, 4)
@@ -185,8 +187,8 @@ struct DFCompactLeading: View {
     var body: some View {
         ZStack {
             if context.state.isComplete {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                Image(systemName: context.state.completionSymbol)
+                    .foregroundStyle(context.state.completionColor)
                     .font(.system(size: 16))
             } else {
                 Image(systemName: "icloud.and.arrow.up")
@@ -218,8 +220,8 @@ struct DFMinimal: View {
     var body: some View {
         ZStack {
             if context.state.isComplete {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                Image(systemName: context.state.completionSymbol)
+                    .foregroundStyle(context.state.completionColor)
                     .font(.system(size: 14))
             } else {
                 DFProgressRing(progress: context.state.progress, lineWidth: 2, size: 20)
@@ -259,23 +261,22 @@ struct DFProgressRing: View {
 
 extension DFUploadActivityAttributes {
     static var preview: DFUploadActivityAttributes {
-        DFUploadActivityAttributes(serverHost: "files.example.com", albumName: "Vacation 2026")
+        DFUploadActivityAttributes(serverHost: "files.example.com")
     }
 }
 
 extension DFUploadActivityAttributes.ContentState {
     static var midway: Self {
-        .init(progress: 0.42, uploadedCount: 2, totalCount: 5, isComplete: false, copiedURL: nil)
+        .init(progress: 0.42, uploadedCount: 2, totalCount: 5, isComplete: false)
     }
     static var almostDone: Self {
-        .init(progress: 0.9, uploadedCount: 4, totalCount: 5, isComplete: false, copiedURL: nil)
+        .init(progress: 0.9, uploadedCount: 4, totalCount: 5, isComplete: false)
     }
     static var done: Self {
-        .init(progress: 1.0, uploadedCount: 5, totalCount: 5, isComplete: true,
-              copiedURL: "https://files.example.com/a/vacation-2026")
+        .init(progress: 1.0, uploadedCount: 5, totalCount: 5, isComplete: true)
     }
     static var singleStart: Self {
-        .init(progress: 0.05, uploadedCount: 0, totalCount: 1, isComplete: false, copiedURL: nil)
+        .init(progress: 0.05, uploadedCount: 0, totalCount: 1, isComplete: false)
     }
 }
 

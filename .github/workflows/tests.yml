@@ -8,6 +8,10 @@ on:
       - ".github/workflows/tests.yml"
       - "Django Files/**"
       - "Django Files*/**"
+      - "UploadAndCopy/**"
+      - "DFUploadShared/**"
+      - "DFUploadWidget/**"
+      - "fastlane/**"
       - "Gemfile"
       - "Gemfile.lock"
 
@@ -15,30 +19,81 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
+env:
+  # Fresh Xcode 27 runners can take well over fastlane's default (3s x4 retries)
+  # for `xcodebuild -showBuildSettings` right after package resolution.
+  FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+  FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "4"
+
 jobs:
   build:
-    name: "Tests"
-    runs-on: ["macos-26"]
+    name: "Tests (${{ matrix.name }})"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Toolchain used for App Store builds (iOS 27 SDK, ITMS-90725).
+          - name: "iOS 27, Xcode 27.3"
+            runner: xcode-27
+            xcode: "27.3"
+            min_os: false
+          # Minimum supported iOS. Xcode 27 can't download the iOS 18.6
+          # runtime, so this entry stays on the Xcode 26 image.
+          - name: "iOS 18.6, Xcode 26.4"
+            runner: macos-26
+            xcode: "26.4"
+            min_os: true
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
-
-      - name: "Add Match Repo SSH Key"
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ssh-private-key: ${{ secrets.SSH_KEY }}
+          persist-credentials: false
+
+      - name: "Set up Ruby and install the locked bundle"
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
 
       - name: "Google Services File"
         run: |
           echo "${{ secrets.GOOGLE_SERVICES }}" | base64 --decode > "Django Files/GoogleService-Info.plist"
 
       - name: "Select Xcode"
-        run: sudo xcode-select --switch /Applications/Xcode_26.5.app
+        run: sudo xcode-select --switch "/Applications/Xcode_${{ matrix.xcode }}.app"
+
+      - name: "Pick the newest iOS simulator"
+        if: ${{ !matrix.min_os }}
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-[0-9]+-[0-9]+$")))
+            | sort_by(.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)") | [(.maj|tonumber), (.min|tonumber)])
+            | reverse | map(.value[] | select(.name == "iPhone 17")) | first | .udid')
+          if [ -z "$udid" ] || [ "$udid" = "null" ]; then
+            echo "::error::No available iPhone 17 simulator found"; xcrun simctl list devices available; exit 1
+          fi
+          xcrun simctl list devices available | grep "$udid"
+          # Boot up front so the first UI test doesn't hit a cold-boot launch timeout.
+          xcrun simctl bootstatus "$udid" -b
+          echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: "Install the minimum supported iOS runtime if needed"
+        if: ${{ matrix.min_os }}
+        run: |
+          if ! xcrun simctl list runtimes --json | jq -e '.runtimes[] | select(.identifier == "com.apple.CoreSimulator.SimRuntime.iOS-18-6" and .isAvailable)' >/dev/null; then
+            xcodebuild -downloadPlatform iOS -buildVersion 18.6
+          fi
+          if ! xcrun simctl list devices available --json | jq -e '.devices["com.apple.CoreSimulator.SimRuntime.iOS-18-6"][]? | select(.name == "iPhone 16")' >/dev/null; then
+            xcrun simctl create "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-6
+          fi
 
       - name: "Fastlane Tests"
-        run: fastlane tests
+        run: bundle exec fastlane tests
         env:
           CI: true
-          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: 120
-          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: 6

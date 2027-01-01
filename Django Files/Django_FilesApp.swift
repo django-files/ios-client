@@ -81,7 +81,6 @@ struct Django_FilesApp: App {
     @StateObject private var streamStateManager = StreamStateManager()
     @StateObject private var albumStateManager = AlbumStateManager()
     @StateObject private var uploadProgressManager = UploadProgressManager()
-    @StateObject private var shareUploadManager = ShareUploadManager()
     @StateObject private var biometricLockManager = BiometricLockManager()
     @State private var showFileInfo = false
     var sharedModelContainer: ModelContainer = {
@@ -202,11 +201,10 @@ struct Django_FilesApp: App {
                     }
                     uploadProgressManager.appDidBecomeActive()
                 case .inactive:
-                    // App is transitioning away from active (about to background or app-switcher peek).
-                    // This is the last chance to start a Live Activity per Apple's rules.
                     uploadProgressManager.appWillResignActive()
                 case .background:
                     biometricLockManager.recordBackgrounded()
+                    uploadProgressManager.appDidEnterBackground()
                 @unknown default:
                     break
                 }
@@ -225,7 +223,6 @@ struct Django_FilesApp: App {
                     previewStateManager: previewStateManager,
                     streamStateManager: streamStateManager,
                     albumStateManager: albumStateManager,
-                    shareUploadManager: shareUploadManager,
                     selectedTab: $selectedTab,
                     hasExistingSessions: $hasExistingSessions,
                     showingServerConfirmation: $showingServerConfirmation,

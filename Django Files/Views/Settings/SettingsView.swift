@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Binding var showLoginSheet: Bool
     @State private var needsRefresh = true
     @Query private var allSessions: [DjangoFilesSession]
+    @Environment(\.dismiss) private var dismiss
 
     private var versionInfo: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
@@ -30,7 +31,7 @@ struct SettingsView: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     if let avatarUrl = server.avatarUrl {
-                                        CachedAsyncImage(url: avatarUrl) { image in
+                                        CachedAsyncImage(url: avatarUrl, targetSize: 44) { image in
                                             image
                                                 .resizable()
                                                 .aspectRatio(contentMode: .fill)
@@ -169,6 +170,11 @@ struct SettingsView: View {
                         Label("Customize Tabs", systemImage: "square.grid.2x2")
                     }
                     NavigationLink {
+                        UploadSettingsView()
+                    } label: {
+                        Label("Uploads", systemImage: "arrow.up.circle")
+                    }
+                    NavigationLink {
                         PrivacySettingsView()
                     } label: {
                         Label("Privacy", systemImage: "hand.raised")
@@ -189,6 +195,15 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: {
+                        dismiss()
+                    }) {
+                        Image(systemName: "xmark")
+                    }
+                }
+            }
             .sheet(isPresented: $showLoginSheet) {
                 if let session = sessionManager.selectedSession {
                     LoginView(selectedServer: session, onLoginSuccess: {

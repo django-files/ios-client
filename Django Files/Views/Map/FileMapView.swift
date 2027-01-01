@@ -83,10 +83,7 @@ struct FileMapView: View {
 
     private func thumbURL(for file: DFFile) -> URL? {
         guard let base = serverURL else { return nil }
-        var c = URLComponents(url: base.appendingPathComponent("/raw/\(file.name)"),
-                              resolvingAgainstBaseURL: true)
-        c?.queryItems = [URLQueryItem(name: "thumb", value: "true")]
-        return c?.url
+        return file.thumbnailURL(on: base)
     }
 
     private var filteredGeoFiles: [DFFile] {
@@ -528,7 +525,7 @@ struct MapClusterPin: View {
             ZStack(alignment: .topTrailing) {
                 Group {
                     if let url = thumbnailURLs.first {
-                        CachedAsyncImage(url: url) { img in
+                        CachedAsyncImage(url: url, targetSize: 48) { img in
                             img.resizable().scaledToFill()
                         } placeholder: {
                             Color(.systemGray5).overlay {
@@ -611,7 +608,7 @@ struct ClusterMapCallout: View {
                         }
                     } else {
                         ForEach(Array(displayURLs.enumerated()), id: \.offset) { idx, url in
-                            CachedAsyncImage(url: url) { img in
+                            CachedAsyncImage(url: url, targetSize: 280) { img in
                                 img.resizable().scaledToFill()
                             } placeholder: {
                                 Color(.systemGray5)
@@ -686,7 +683,7 @@ struct FileMapPin: View {
         Button { showingCallout = true } label: {
             ZStack {
                 if showThumb, let url = thumbnailURL {
-                    CachedAsyncImage(url: url) { img in
+                    CachedAsyncImage(url: url, targetSize: 44) { img in
                         img.resizable().scaledToFill()
                     } placeholder: {
                         Color(.systemGray5)
@@ -737,7 +734,7 @@ struct FileMapCallout: View {
                 Group {
                     if file.mime.hasPrefix("image/") || file.mime.hasPrefix("video/"),
                        let url = thumbnailURL {
-                        CachedAsyncImage(url: url) { img in
+                        CachedAsyncImage(url: url, targetSize: 280) { img in
                             img.resizable().scaledToFill()
                         } placeholder: {
                             Color(.systemGray5)

@@ -28,12 +28,13 @@ public struct DFFile: Codable, Hashable, Equatable, Identifiable {
     public var raw: String
     public var date: String
     public var albums: [Int]
+    public var tags: [String]
     public var exif: [String: AnyCodable]?
     public var meta: [String: AnyCodable]?
-    
+
     // Skip nested JSON structures
     enum CodingKeys: String, CodingKey {
-        case id, user, size, mime, name, info, expr, view, maxv, password, `private`, avatar, userName, userUsername, url, thumb, raw, date, albums, exif, meta
+        case id, user, size, mime, name, info, expr, view, maxv, password, `private`, avatar, userName, userUsername, url, thumb, raw, date, albums, tags, exif, meta
     }
     
     public init(from decoder: Decoder) throws {
@@ -57,7 +58,8 @@ public struct DFFile: Codable, Hashable, Equatable, Identifiable {
         raw = try container.decode(String.self, forKey: .raw)
         date = try container.decode(String.self, forKey: .date)
         albums = try container.decode([Int].self, forKey: .albums)
-        
+        tags = (try? container.decode([String].self, forKey: .tags)) ?? []
+
         // Decode exif and meta as dynamic JSON objects
         if let exifContainer = try? container.decode([String: AnyCodable].self, forKey: .exif) {
             exif = exifContainer
@@ -93,6 +95,7 @@ public struct DFFile: Codable, Hashable, Equatable, Identifiable {
         try container.encode(raw, forKey: .raw)
         try container.encode(date, forKey: .date)
         try container.encode(albums, forKey: .albums)
+        try container.encode(tags, forKey: .tags)
         try container.encode(exif, forKey: .exif)
         try container.encode(meta, forKey: .meta)
     }
@@ -268,10 +271,39 @@ extension DFFile {
         guard let info = exif?["GPSInfo"]?.value as? [String: Any] else { return nil }
         return info["6"] as? Double
     }
+
+    /// Server-generated thumbnail endpoint for this file.
+    public func thumbnailURL(on serverURL: URL) -> URL {
+        var components = URLComponents(
+            url: serverURL.appendingPathComponent("/raw/\(name)"),
+            resolvingAgainstBaseURL: true
+        )
+        var items = [URLQueryItem(name: "thumb", value: "true")]
+        // Password-protected files are gated by `handle_lock` on the backend; the
+        // thumbnail loader fetches this URL unauthenticated, so pass the password
+        // explicitly or the request 403s and the image never loads.
+        if !password.isEmpty {
+            items.append(URLQueryItem(name: "password", value: password))
+        }
+        components?.queryItems = items
+        return components?.url ?? serverURL
+    }
+
+    /// `raw` URL with the file password appended when this file is password-protected.
+    /// Unauthenticated preview/content loaders otherwise hit the backend password
+    /// gate and receive a 403 HTML page instead of the file bytes.
+    public func rawURLWithPassword() -> String {
+        guard !password.isEmpty,
+              var components = URLComponents(string: raw),
+              !(components.queryItems ?? []).contains(where: { $0.name == "password" })
+        else { return raw }
+        components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "password", value: password)]
+        return components.url?.absoluteString ?? raw
+    }
 }
 
 extension DFAPI {
-    public func getFiles(page: Int = 1, album: Int? = nil, selectedServer: DjangoFilesSession? = nil, filterUserID: Int? = nil, filterMime: String? = nil, filterType: String? = nil, ordering: String? = nil) async throws -> DFFilesResponse {
+    public func getFiles(page: Int = 1, pageSize: Int? = nil, album: Int? = nil, selectedServer: DjangoFilesSession? = nil, filterUserID: Int? = nil, filterMime: String? = nil, filterType: String? = nil, ordering: String? = nil, search: String? = nil) async throws -> DFFilesResponse {
         var parameters: [String: String] = [:]
         if let album {
             parameters["album"] = String(album)
@@ -288,9 +320,13 @@ extension DFAPI {
         if let ordering, !ordering.isEmpty {
             parameters["ordering"] = ordering
         }
+        if let search, !search.isEmpty {
+            parameters["search"] = search
+        }
 
+        // /api/files/{page}/{count}/ — count falls back to the server default (25) when omitted
         let responseBody = try await makeAPIRequest(
-            path: getAPIPath(.files) + "\(page)/",
+            path: getAPIPath(.files) + "\(page)/" + (pageSize.map { "\($0)/" } ?? ""),
             parameters: parameters,
             method: .get,
             selectedServer: selectedServer

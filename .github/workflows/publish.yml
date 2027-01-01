@@ -10,29 +10,51 @@ concurrency:
 
 env:
   command: ${{ github.event.release.prerelease && 'beta' || 'push_appstore' }}
+  # Fresh Xcode 27 runners can take well over fastlane's default (3s x4 retries)
+  # for `xcodebuild -showBuildSettings` right after package resolution.
+  FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+  FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "4"
 
 jobs:
   publish:
     name: "Publish"
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: "Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Ruby"
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '3.4'
+
+      - name: "Install the locked bundle"
+        env:
+          BUNDLE_FROZEN: 'true'
+        run: bundle install
 
       - name: "Set Run Number"
         id: run
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          echo "number=$(echo $((50 + ${{ github.run_number }})))" >> "$GITHUB_OUTPUT"
+          echo "number=$((50 + RUN_NUMBER))" >> "$GITHUB_OUTPUT"
 
       - name: "Debug Run Number"
         continue-on-error: true
+        env:
+          BUILD_NUMBER: ${{ steps.run.outputs.number }}
         run: |
-          echo "number: ${{ steps.run.outputs.number }}"
+          printf 'number: %s\n' "$BUILD_NUMBER"
 
       - name: "Add SSH Key"
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
           ssh-private-key: ${{ secrets.SSH_KEY }}
 
@@ -41,10 +63,10 @@ jobs:
           echo "${{ secrets.GOOGLE_SERVICES }}" | base64 --decode > "Django Files/GoogleService-Info.plist"
 
       - name: "Select Xcode"
-        run: sudo xcode-select --switch /Applications/Xcode_26.5.app
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
 
       - name: "Fastlane ${{ env.command }}"
-        run: fastlane ${{ env.command }}
+        run: bundle exec fastlane "$command"
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
           MATCH_URL: git@github.com:django-files/ios-match-certs.git
@@ -55,8 +77,6 @@ jobs:
           ASC_API_ID: ${{ secrets.ASC_API_ID }}
           BUILD_NUMBER: ${{ steps.run.outputs.number }}
           VERSION_NUMBER: ${{ github.event.release.tag_name }}
-          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: 120
-          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: 6
 
       - name: "Debug Fastlane"
         if: ${{ !github.event.act }}
@@ -69,7 +89,7 @@ jobs:
       - name: "Upload Metadata"
         if: ${{ !github.event.act }}
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.repository_owner }}-metadata
           path: "fastlane/metadata"
@@ -77,7 +97,7 @@ jobs:
       - name: "Upload Screenshots"
         if: ${{ !github.event.act }}
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.repository_owner }}-screenshots
           path: "fastlane/screenshots"
@@ -85,7 +105,7 @@ jobs:
       - name: "Upload IPA"
         if: ${{ !github.event.act }}
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.repository_owner }}-${{ env.command }}
           path: "Django Files.ipa"
@@ -93,21 +113,20 @@ jobs:
       - name: "Upload IPA to Release"
         if: ${{ github.event_name == 'release' }}
         continue-on-error: true
-        uses: svenstaro/upload-release-action@v2
-        with:
-          file: "Django Files.ipa"
-          tag: ${{ github.ref }}
-          overwrite: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" "Django Files.ipa"
 
       - name: "Update Release Notes Action"
         if: ${{ github.event_name == 'release' }}
         continue-on-error: true
-        uses: smashedr/update-release-notes-action@master
+        uses: smashedr/update-release-notes-action@478b251d2f9bda747f722025476c5c473da9e766
         with:
           type: generic
 
       - name: "Send Failure Notification"
         if: ${{ failure() && github.event_name == 'release' }}
-        uses: sarisia/actions-status-discord@v1
+        uses: sarisia/actions-status-discord@6503b7955d5dbd166d3800b17ebdb5e0cb965443 # v1.17.1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}

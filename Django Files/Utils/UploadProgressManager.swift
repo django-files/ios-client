@@ -23,8 +23,12 @@ final class UploadProgressManager: ObservableObject {
 
     private var activeTasks: [Task<Void, Never>] = []
     private var activity: Activity<DFUploadActivityAttributes>?
-    private var activityServerHost: String = ""
-    private var lastActivityProgress: Double = -1
+    private var activityServerHost: String?
+    private var successfulCount = 0
+    private var lastActivityState: DFUploadActivityAttributes.ContentState?
+    private var activityUpdate: Task<Void, Never>?
+    private var endingActivityID: String?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     var isUploading: Bool { !uploads.isEmpty }
 
@@ -40,11 +44,11 @@ final class UploadProgressManager: ObservableObject {
         return (Double(completedCount) + currentFraction) / Double(totalCount)
     }
 
-    func start(filename: String, thumbnail: UIImage? = nil, serverHost: String = "") -> UUID {
-        let isNewSession = uploads.isEmpty
-        if isNewSession {
+    func start(filename: String, thumbnail: UIImage? = nil, serverHost: String?) -> UUID {
+        if uploads.isEmpty {
             completedCount = 0
             totalCount = 0
+            successfulCount = 0
             activityServerHost = serverHost
         }
         totalCount += 1
@@ -54,9 +58,7 @@ final class UploadProgressManager: ObservableObject {
         return upload.id
     }
 
-    /// Call on the `.inactive` scene-phase transition. The app is still considered foreground at
-    /// this point (per Apple's rules), so `Activity.request` will succeed; calling it on
-    /// `.background` is too late and silently fails.
+    /// Request the activity before the app enters the background, while ActivityKit permits it.
     func appWillResignActive() {
         guard !uploads.isEmpty, activity == nil else { return }
         startActivity()
@@ -65,12 +67,25 @@ final class UploadProgressManager: ObservableObject {
     /// Call when the app returns to the foreground. The in-app accessory bar takes over,
     /// so the Live Activity is no longer needed.
     func appDidBecomeActive() {
-        guard let activity else { return }
-        Task {
-            await activity.end(nil, dismissalPolicy: .immediate)
+        endActivity()
+        endBackgroundTime()
+        // Clean up an activity left behind if the process was terminated during an upload.
+        let remainingActivities = Activity<DFUploadActivityAttributes>.activities.filter {
+            $0.id != endingActivityID
         }
-        self.activity = nil
-        lastActivityProgress = -1
+        Task {
+            for activity in remainingActivities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
+    func appDidEnterBackground() {
+        guard !uploads.isEmpty, backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish uploads") { [weak self] in
+            self?.endActivity()
+            self?.endBackgroundTime()
+        }
     }
 
     func setThumbnail(id: UUID, image: UIImage) {
@@ -84,13 +99,14 @@ final class UploadProgressManager: ObservableObject {
         updateActivity()
     }
 
-    func finish(id: UUID) {
+    func finish(id: UUID, succeeded: Bool) {
         guard uploads.contains(where: { $0.id == id }) else { return }
         uploads.removeAll { $0.id == id }
         completedCount += 1
+        if succeeded { successfulCount += 1 }
         if uploads.isEmpty {
             activeTasks.removeAll()
-            endActivity(copiedURL: nil)
+            endActivity(finalState: currentContentState(isComplete: true))
         } else {
             updateActivity()
         }
@@ -106,13 +122,8 @@ final class UploadProgressManager: ObservableObject {
         uploads.removeAll()
         completedCount = 0
         totalCount = 0
-        if let activity {
-            Task {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-            self.activity = nil
-        }
-        lastActivityProgress = -1
+        endActivity()
+        endBackgroundTime()
     }
 
     // MARK: - Live Activity
@@ -121,14 +132,14 @@ final class UploadProgressManager: ObservableObject {
         guard activity == nil else { return }
         let info = ActivityAuthorizationInfo()
         guard info.areActivitiesEnabled else { return }
-        let attrs = DFUploadActivityAttributes(serverHost: activityServerHost, albumName: nil)
-        let state = currentContentState(isComplete: false, copiedURL: nil)
+        let attrs = DFUploadActivityAttributes(serverHost: activityServerHost)
+        let state = currentContentState(isComplete: false)
         do {
             activity = try Activity.request(
                 attributes: attrs,
                 content: ActivityContent(state: state, staleDate: .now + 3600)
             )
-            lastActivityProgress = state.progress
+            lastActivityState = state
         } catch {
             NSLog("[UploadProgress] Activity.request failed: %@", String(describing: error))
         }
@@ -136,45 +147,52 @@ final class UploadProgressManager: ObservableObject {
 
     private func updateActivity() {
         guard let activity else { return }
-        let state = currentContentState(isComplete: false, copiedURL: nil)
-        if abs(state.progress - lastActivityProgress) < 0.02
-            && state.uploadedCount == activity.content.state.uploadedCount
-            && state.totalCount == activity.content.state.totalCount {
+        let state = currentContentState(isComplete: false)
+        if let lastActivityState, abs(state.progress - lastActivityState.progress) < 0.02,
+           state.uploadedCount == lastActivityState.uploadedCount,
+           state.totalCount == lastActivityState.totalCount {
             return
         }
-        lastActivityProgress = state.progress
-        Task {
+        lastActivityState = state
+        activityUpdate = Task { [previous = activityUpdate] in
+            await previous?.value
             await activity.update(ActivityContent(state: state, staleDate: .now + 3600))
         }
     }
 
-    private func endActivity(copiedURL: String?) {
-        guard let activity else { return }
-        let final = DFUploadActivityAttributes.ContentState(
-            progress: 1.0,
-            uploadedCount: totalCount,
-            totalCount: totalCount,
-            isComplete: true,
-            copiedURL: copiedURL
-        )
-        let dismissalDate = Date().addingTimeInterval(15)
-        Task {
-            await activity.end(
-                ActivityContent(state: final, staleDate: nil),
-                dismissalPolicy: .after(dismissalDate)
-            )
+    private func endActivity(finalState: DFUploadActivityAttributes.ContentState? = nil) {
+        guard let activity else {
+            if finalState != nil { endBackgroundTime() }
+            return
         }
         self.activity = nil
-        lastActivityProgress = -1
+        lastActivityState = nil
+        endingActivityID = activity.id
+        activityUpdate = Task { [previous = activityUpdate] in
+            await previous?.value
+            await activity.end(
+                finalState.map { ActivityContent(state: $0, staleDate: nil) },
+                dismissalPolicy: finalState == nil ? .immediate : .after(.now + 15)
+            )
+            if endingActivityID == activity.id {
+                endingActivityID = nil
+            }
+            if finalState != nil, uploads.isEmpty { endBackgroundTime() }
+        }
     }
 
-    private func currentContentState(isComplete: Bool, copiedURL: String?) -> DFUploadActivityAttributes.ContentState {
+    private func endBackgroundTime() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    private func currentContentState(isComplete: Bool) -> DFUploadActivityAttributes.ContentState {
         DFUploadActivityAttributes.ContentState(
             progress: cumulativeProgress,
-            uploadedCount: completedCount,
+            uploadedCount: successfulCount,
             totalCount: totalCount,
-            isComplete: isComplete,
-            copiedURL: copiedURL
+            isComplete: isComplete
         )
     }
 }

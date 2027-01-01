@@ -103,7 +103,6 @@
 		A241C9882FECC62D00D7538F /* DFUploadWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DFUploadWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A241C9892FECC62D00D7538F /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		A241C98B2FECC62D00D7538F /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
-		A241C9A62FECC83B00D7538F /* DFUploadWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DFUploadWidgetExtension.entitlements; sourceTree = "<group>"; };
 		A273D3442FB572F900138309 /* BroadcastUploadExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastUploadExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A273D3452FB572F900138309 /* ReplayKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ReplayKit.framework; path = System/Library/Frameworks/ReplayKit.framework; sourceTree = SDKROOT; };
 		A273D34F2FB572F900138309 /* BroadcastUploadExtensionSetupUI.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastUploadExtensionSetupUI.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,6 +133,7 @@
 				API/Files.swift,
 				API/Short.swift,
 				API/Stats.swift,
+				API/Tus.swift,
 				API/Upload.swift,
 				API/Users.swift,
 				API/Websocket.swift,
@@ -147,13 +147,6 @@
 				Info.plist,
 			);
 			target = A241C9872FECC62D00D7538F /* DFUploadWidgetExtension */;
-		};
-		A241C9A22FECC74100D7538F /* Exceptions for "UploadAndCopy" folder in "Django Files" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				DFPendingUploadJob.swift,
-			);
-			target = 4C5E20EB2D603C3B009EE83A /* Django Files */;
 		};
 		A273D3622FB572F900138309 /* Exceptions for "BroadcastUploadExtensionSetupUI" folder in "BroadcastUploadExtensionSetupUI" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -194,7 +187,6 @@
 		4C82CB802D624E8700C0893B /* UploadAndCopy */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				A241C9A22FECC74100D7538F /* Exceptions for "UploadAndCopy" folder in "Django Files" target */,
 				4C82CB8D2D624E8700C0893B /* Exceptions for "UploadAndCopy" folder in "UploadAndCopy" target */,
 			);
 			path = UploadAndCopy;
@@ -300,7 +292,6 @@
 		4C5E20E32D603C3B009EE83A = {
 			isa = PBXGroup;
 			children = (
-				A241C9A62FECC83B00D7538F /* DFUploadWidgetExtension.entitlements */,
 				4CE57E8A2D7C9F440073CFC1 /* SnapshotHelper.swift */,
 				4C5E20EE2D603C3B009EE83A /* Django Files */,
 				4C5E21032D603C3B009EE83A /* Django FilesTests */,
@@ -523,8 +514,8 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2650;
-				LastUpgradeCheck = 1620;
+				LastSwiftUpdateCheck = 2640;
+				LastUpgradeCheck = 2660;
 				TargetAttributes = {
 					4C5E20EB2D603C3B009EE83A = {
 						CreatedOnToolsVersion = 16.2;
@@ -562,7 +553,6 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				4C82CB4F2D62372200C0893B /* XCRemoteSwiftPackageReference "swift-http-types" */,
-				4CE57E892D7C9EB70073CFC1 /* XCRemoteSwiftPackageReference "fastlane" */,
 				A2DF11D32DDA12CA0096E7C4 /* XCRemoteSwiftPackageReference "highlightswift" */,
 				A21CC8832DEB950C00EF776C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				A223805D2DFD335A00A544A0 /* XCRemoteSwiftPackageReference "FLAnimatedImage" */,
@@ -878,6 +868,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -934,6 +925,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
@@ -1094,7 +1086,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
-				CODE_SIGN_ENTITLEMENTS = DFUploadWidgetExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Distribution";
 				CODE_SIGN_STYLE = Manual;
@@ -1131,7 +1122,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
-				CODE_SIGN_ENTITLEMENTS = DFUploadWidgetExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Distribution";
 				CODE_SIGN_STYLE = Manual;
@@ -1391,23 +1381,16 @@
 			repositoryURL = "https://github.com/apple/swift-http-types.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.3.1;
-			};
-		};
-		4CE57E892D7C9EB70073CFC1 /* XCRemoteSwiftPackageReference "fastlane" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/fastlane/fastlane";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.226.0;
+				minimumVersion = 1.9.0;
 			};
 		};
 		A21CC8832DEB950C00EF776C /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			traits = ();
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 11.13.0;
+				minimumVersion = 13.3.0;
 			};
 		};
 		A223805D2DFD335A00A544A0 /* XCRemoteSwiftPackageReference "FLAnimatedImage" */ = {
@@ -1423,7 +1406,7 @@
 			repositoryURL = "https://github.com/shogo4405/HaishinKit.swift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.2.5;
+				minimumVersion = 2.3.3;
 			};
 		};
 		A2DF11D32DDA12CA0096E7C4 /* XCRemoteSwiftPackageReference "highlightswift" */ = {
@@ -1431,7 +1414,7 @@
 			repositoryURL = "https://github.com/appstefan/highlightswift";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.9;
+				minimumVersion = 1.2.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

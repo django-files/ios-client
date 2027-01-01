@@ -16,6 +16,7 @@ struct ShareAlbumPickerSheet: View {
     @State private var isLoading = false
     @State private var isSearching = false
     @State private var isCreating = false
+    @State private var creationTask: Task<Void, Never>?
 
     private var displayedAlbums: [DFAlbum] {
         searchText.isEmpty ? albums : searchResults
@@ -102,6 +103,7 @@ struct ShareAlbumPickerSheet: View {
                 }
             }
             .onAppear { loadRecentAlbums() }
+            .onDisappear { creationTask?.cancel() }
             .onChange(of: searchText) { _, newValue in
                 handleSearchChange(newValue)
             }
@@ -158,25 +160,21 @@ struct ShareAlbumPickerSheet: View {
               let serverInstance = server,
               let url = URL(string: serverInstance.url) else { return }
         isCreating = true
-        Task {
+        creationTask = Task {
             let api = DFAPI(url: url, token: serverInstance.token)
-            guard let _ = await api.createAlbum(name: name, selectedServer: serverInstance) else {
-                await MainActor.run { isCreating = false }
-                return
+            defer { isCreating = false }
+            guard await api.createAlbum(name: name, selectedServer: serverInstance) != nil,
+                  !Task.isCancelled,
+                  let response = try? await api.getAlbums(search: name, selectedServer: serverInstance),
+                  !Task.isCancelled,
+                  let newAlbum = response.albums.first(where: { $0.name == name }) else { return }
+            if !albums.contains(where: { $0.id == newAlbum.id }) {
+                albums.insert(newAlbum, at: 0)
             }
-            if let response = try? await api.getAlbums(search: name, selectedServer: serverInstance),
-               let newAlbum = response.albums.first(where: { $0.name == name }) {
-                await MainActor.run {
-                    if !albums.contains(where: { $0.id == newAlbum.id }) {
-                        albums.insert(newAlbum, at: 0)
-                    }
-                    selectedAlbums.append(newAlbum)
-                    searchText = ""
-                    isCreating = false
-                }
-            } else {
-                await MainActor.run { isCreating = false }
+            if !isSelected(newAlbum) {
+                selectedAlbums.append(newAlbum)
             }
+            searchText = ""
         }
     }
 
