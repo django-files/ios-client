@@ -31,10 +31,8 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
 
     var tempFileURLs: Set<URL> = []
     var doShorten = false
-    var session: DjangoFilesSession = DjangoFilesSession()
     var shareURLs: [URL] = []
     private var pendingLoads = 0
-    private var lastResponseURL: String?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -286,7 +284,6 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
 
             viewModel.availableSessions = sessions
             viewModel.selectedSession = defaultSession
-            session = defaultSession
 
         } catch {
             self.showMessageAndDismiss(message: error.localizedDescription)
@@ -320,11 +317,12 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
     }
 
     func handleShare(from viewModel: ShareViewModel) {
-        if let selectedSession = viewModel.selectedSession {
-            session = selectedSession
+        guard let selectedSession = viewModel.selectedSession, selectedSession.auth,
+              let serverURL = URL(string: selectedSession.url), serverURL.host != nil else {
+            showMessageAndDismiss(message: "Select a signed-in server first.")
+            return
         }
-
-        if doShorten && !isShortLinkValid(shortText: viewModel.shortText) {
+        if doShorten && !viewModel.shortText.isEmpty && !isShortLinkValid(shortText: viewModel.shortText) {
             DispatchQueue.main.async {
                 viewModel.alertMessage = "Short URL can only contain lowercase letters, numbers, hyphens, and underscores."
                 viewModel.shouldAutoDismiss = false
@@ -334,12 +332,13 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
         }
 
         viewModel.isShareEnabled = false
+        let api = DFAPI(url: serverURL, token: selectedSession.token)
 
         Task {
             if !doShorten {
-                await shareFile(viewModel: viewModel)
+                await shareFile(viewModel: viewModel, api: api)
             } else {
-                await shareLink(viewModel: viewModel)
+                await shareLink(viewModel: viewModel, api: api, selectedServer: selectedSession)
             }
         }
     }
@@ -360,7 +359,7 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
         tempFileURLs.removeAll()
     }
 
-    func shareFile(viewModel: ShareViewModel) async {
+    private func shareFile(viewModel: ShareViewModel, api: DFAPI) async {
         viewModel.showProgress = true
         viewModel.uploadProgress = 0
 
@@ -376,10 +375,11 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
             }
         }
 
-        let api = DFAPI(url: URL(string: session.url)!, token: session.token)
         let total = shareURLs.count
 
-        let albums = viewModel.selectedAlbumIDs.map(String.init).joined(separator: ",")
+        let selectedAlbums = viewModel.selectedAlbums
+        let albums = selectedAlbums.map { String($0.id) }.joined(separator: ",")
+        var lastResponseURL: String?
 
         for (index, url) in shareURLs.enumerated() {
             // Reset here, before this file's own byte transfer starts, rather than right after
@@ -422,10 +422,12 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
             }
         }
 
+        let albumURL = total > 1 ? selectedAlbums.first?.url : nil
+        let copiedURL = albumURL.flatMap { $0.isEmpty ? nil : $0 } ?? lastResponseURL
         DispatchQueue.main.async {
             viewModel.isLoading = false
-            if let lastResponseURL = self.lastResponseURL {
-                UIPasteboard.general.string = lastResponseURL
+            if let copiedURL {
+                UIPasteboard.general.string = copiedURL
                 NotificationCenter.default.addObserver(self, selector: #selector(self.clipboardChanged), name: UIPasteboard.changedNotification, object: nil)
                 self.notifyClipboard()
             } else {
@@ -435,11 +437,10 @@ class ShareViewController: UIViewController, URLSessionTaskDelegate {
         }
     }
 
-    func shareLink(viewModel: ShareViewModel) async {
+    private func shareLink(viewModel: ShareViewModel, api: DFAPI, selectedServer: DjangoFilesSession) async {
         guard let shareURL = shareURLs.first else { return }
         let shortLink: String = viewModel.shortText.isEmpty ? randomString(length: 5) : viewModel.shortText
-        let api = DFAPI(url: URL(string: session.url)!, token: session.token)
-        let response = await api.createShort(url: shareURL, short: shortLink, selectedServer: session)
+        let response = await api.createShort(url: shareURL, short: shortLink, selectedServer: selectedServer)
 
         DispatchQueue.main.async {
             viewModel.isLoading = false

@@ -137,7 +137,7 @@ struct UploadMenuButton: View {
     private func dispatchClipboardUpload(serverURL: URL, token: String, tempURL: URL, displayName: String, thumbnail: UIImage? = nil, successMessage: String, failureMessage: String) async {
         if useAccessoryProgress {
             let manager = uploadProgressManager
-            let id = manager.start(filename: displayName, thumbnail: thumbnail)
+            let id = manager.start(filename: displayName, thumbnail: thumbnail, serverHost: serverURL.host)
             let task = Task.detached {
                 let api = DFAPI(url: serverURL, token: token)
                 let delegate = UploadProgressDelegate { progress in
@@ -146,7 +146,7 @@ struct UploadMenuButton: View {
                 let response = await api.uploadFileResumable(url: tempURL, taskDelegate: delegate)
                 try? FileManager.default.removeItem(at: tempURL)
                 await MainActor.run {
-                    manager.finish(id: id)
+                    manager.finish(id: id, succeeded: response != nil)
                     if !Task.isCancelled {
                         ToastManager.shared.showToast(message: response != nil ? successMessage : failureMessage)
                     }

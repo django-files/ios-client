@@ -408,13 +408,13 @@ struct FileUploadView: View {
         let gps = stripGps
         let manager = uploadProgressManager
 
-        let id = manager.start(filename: displayName, thumbnail: thumbnail)
+        let id = manager.start(filename: displayName, thumbnail: thumbnail, serverHost: URL(string: serverURL)?.host)
         let task = Task.detached {
             let api = DFAPI(url: URL(string: serverURL)!, token: token)
             let delegate = UploadProgressDelegate { progress in
                 Task { @MainActor in manager.update(id: id, progress: progress) }
             }
-            _ = await api.uploadFileResumable(
+            let response = await api.uploadFileResumable(
                 url: tempURL,
                 albums: albums,
                 privateUpload: priv,
@@ -423,7 +423,7 @@ struct FileUploadView: View {
                 taskDelegate: delegate
             )
             if deleteAfter { try? FileManager.default.removeItem(at: tempURL) }
-            await MainActor.run { manager.finish(id: id) }
+            await manager.finish(id: id, succeeded: response != nil)
         }
         manager.register(task: task)
     }
@@ -440,7 +440,10 @@ struct FileUploadView: View {
 
         let ids: [UUID] = items.enumerated().map { (index, item) in
             let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .audiovisualContent) }
-            return manager.start(filename: isVideo ? "video_\(index)" : "photo_\(index).jpg")
+            return manager.start(
+                filename: isVideo ? "video_\(index)" : "photo_\(index).jpg",
+                serverHost: URL(string: serverURL)?.host
+            )
         }
 
         let task = Task.detached {
@@ -455,7 +458,7 @@ struct FileUploadView: View {
                     uploadURL = try? await item.loadTransferable(type: VideoTransferable.self).map { $0.url }
                 } else {
                     guard let data = try? await item.loadTransferable(type: Data.self) else {
-                        await MainActor.run { manager.finish(id: id) }
+                        await manager.finish(id: id, succeeded: false)
                         continue
                     }
                     if let image = UIImage(data: data) {
@@ -463,20 +466,20 @@ struct FileUploadView: View {
                     }
                     let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("photo_\(index).jpg")
                     do { try data.write(to: fileURL) } catch {
-                        await MainActor.run { manager.finish(id: id) }
+                        await manager.finish(id: id, succeeded: false)
                         continue
                     }
                     uploadURL = fileURL
                 }
 
                 guard let url = uploadURL else {
-                    await MainActor.run { manager.finish(id: id) }
+                    await manager.finish(id: id, succeeded: false)
                     continue
                 }
                 let delegate = UploadProgressDelegate { progress in
                     Task { @MainActor in manager.update(id: id, progress: progress) }
                 }
-                _ = await api.uploadFileResumable(
+                let response = await api.uploadFileResumable(
                     url: url,
                     albums: albums,
                     privateUpload: priv,
@@ -485,7 +488,7 @@ struct FileUploadView: View {
                     taskDelegate: delegate
                 )
                 try? FileManager.default.removeItem(at: url)
-                await MainActor.run { manager.finish(id: id) }
+                await manager.finish(id: id, succeeded: response != nil)
             }
         }
         manager.register(task: task)
@@ -501,7 +504,7 @@ struct FileUploadView: View {
         let gps = stripGps
         let manager = uploadProgressManager
 
-        let ids: [UUID] = urls.map { manager.start(filename: $0.lastPathComponent) }
+        let ids = urls.map { manager.start(filename: $0.lastPathComponent, serverHost: URL(string: serverURL)?.host) }
 
         let task = Task.detached {
             let api = DFAPI(url: URL(string: serverURL)!, token: token)
@@ -514,7 +517,7 @@ struct FileUploadView: View {
                 let delegate = UploadProgressDelegate { progress in
                     Task { @MainActor in manager.update(id: id, progress: progress) }
                 }
-                _ = await api.uploadFileResumable(
+                let response = await api.uploadFileResumable(
                     url: url,
                     albums: albums,
                     privateUpload: priv,
@@ -522,7 +525,7 @@ struct FileUploadView: View {
                     stripGps: gps,
                     taskDelegate: delegate
                 )
-                await MainActor.run { manager.finish(id: id) }
+                await manager.finish(id: id, succeeded: response != nil)
             }
         }
         manager.register(task: task)
@@ -538,25 +541,25 @@ struct FileUploadView: View {
         let gps = stripGps
         let manager = uploadProgressManager
 
-        let id = manager.start(filename: "ios_photo.jpg", thumbnail: image)
+        let id = manager.start(filename: "ios_photo.jpg", thumbnail: image, serverHost: URL(string: serverURL)?.host)
 
         let task = Task.detached {
             guard let data = image.jpegData(compressionQuality: 0.8) else {
-                await MainActor.run { manager.finish(id: id) }
+                await manager.finish(id: id, succeeded: false)
                 return
             }
             let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("ios_photo.jpg")
             do {
                 try data.write(to: tempURL)
             } catch {
-                await MainActor.run { manager.finish(id: id) }
+                await manager.finish(id: id, succeeded: false)
                 return
             }
             let api = DFAPI(url: URL(string: serverURL)!, token: token)
             let delegate = UploadProgressDelegate { progress in
                 Task { @MainActor in manager.update(id: id, progress: progress) }
             }
-            _ = await api.uploadFileResumable(
+            let response = await api.uploadFileResumable(
                 url: tempURL,
                 albums: albums,
                 privateUpload: priv,
@@ -565,7 +568,7 @@ struct FileUploadView: View {
                 taskDelegate: delegate
             )
             try? FileManager.default.removeItem(at: tempURL)
-            await MainActor.run { manager.finish(id: id) }
+            await manager.finish(id: id, succeeded: response != nil)
         }
         manager.register(task: task)
     }

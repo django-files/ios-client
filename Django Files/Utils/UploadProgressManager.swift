@@ -3,6 +3,8 @@
 //  Django Files
 //
 
+import ActivityKit
+import DFUploadShared
 import SwiftUI
 import UIKit
 
@@ -20,6 +22,13 @@ final class UploadProgressManager: ObservableObject {
     @Published private(set) var totalCount: Int = 0
 
     private var activeTasks: [Task<Void, Never>] = []
+    private var activity: Activity<DFUploadActivityAttributes>?
+    private var activityServerHost: String?
+    private var successfulCount = 0
+    private var lastActivityState: DFUploadActivityAttributes.ContentState?
+    private var activityUpdate: Task<Void, Never>?
+    private var endingActivityID: String?
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     var isUploading: Bool { !uploads.isEmpty }
 
@@ -35,15 +44,46 @@ final class UploadProgressManager: ObservableObject {
         return (Double(completedCount) + currentFraction) / Double(totalCount)
     }
 
-    func start(filename: String, thumbnail: UIImage? = nil) -> UUID {
+    func start(filename: String, thumbnail: UIImage? = nil, serverHost: String?) -> UUID {
         if uploads.isEmpty {
             completedCount = 0
             totalCount = 0
+            successfulCount = 0
+            activityServerHost = serverHost
         }
         totalCount += 1
         let upload = Upload(id: UUID(), filename: filename, thumbnail: thumbnail, progress: 0)
         uploads.append(upload)
+        updateActivity()
         return upload.id
+    }
+
+    /// Request the activity before the app enters the background, while ActivityKit permits it.
+    func appWillResignActive() {
+        guard !uploads.isEmpty else { return }
+        if backgroundTask == .invalid {
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish uploads") { [weak self] in
+                self?.endActivity()
+                self?.endBackgroundTime()
+            }
+        }
+        if activity == nil { startActivity() }
+    }
+
+    /// Call when the app returns to the foreground. The in-app accessory bar takes over,
+    /// so the Live Activity is no longer needed.
+    func appDidBecomeActive() {
+        endActivity()
+        endBackgroundTime()
+        // Clean up an activity left behind if the process was terminated during an upload.
+        let remainingActivities = Activity<DFUploadActivityAttributes>.activities.filter {
+            $0.id != endingActivityID
+        }
+        Task {
+            for activity in remainingActivities {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
     }
 
     func setThumbnail(id: UUID, image: UIImage) {
@@ -54,14 +94,19 @@ final class UploadProgressManager: ObservableObject {
     func update(id: UUID, progress: Double) {
         guard let index = uploads.firstIndex(where: { $0.id == id }) else { return }
         uploads[index].progress = max(0, min(1, progress))
+        updateActivity()
     }
 
-    func finish(id: UUID) {
+    func finish(id: UUID, succeeded: Bool) {
         guard uploads.contains(where: { $0.id == id }) else { return }
         uploads.removeAll { $0.id == id }
         completedCount += 1
+        if succeeded { successfulCount += 1 }
         if uploads.isEmpty {
             activeTasks.removeAll()
+            endActivity(finalState: currentContentState(isComplete: true))
+        } else {
+            updateActivity()
         }
     }
 
@@ -75,6 +120,78 @@ final class UploadProgressManager: ObservableObject {
         uploads.removeAll()
         completedCount = 0
         totalCount = 0
+        endActivity()
+        endBackgroundTime()
+    }
+
+    // MARK: - Live Activity
+
+    private func startActivity() {
+        guard activity == nil else { return }
+        let info = ActivityAuthorizationInfo()
+        guard info.areActivitiesEnabled else { return }
+        let attrs = DFUploadActivityAttributes(serverHost: activityServerHost)
+        let state = currentContentState(isComplete: false)
+        do {
+            activity = try Activity.request(
+                attributes: attrs,
+                content: ActivityContent(state: state, staleDate: .now + 3600)
+            )
+            lastActivityState = state
+        } catch {
+            NSLog("[UploadProgress] Activity.request failed: %@", String(describing: error))
+        }
+    }
+
+    private func updateActivity() {
+        guard let activity else { return }
+        let state = currentContentState(isComplete: false)
+        if let lastActivityState, abs(state.progress - lastActivityState.progress) < 0.02,
+           state.uploadedCount == lastActivityState.uploadedCount,
+           state.totalCount == lastActivityState.totalCount {
+            return
+        }
+        lastActivityState = state
+        activityUpdate = Task { [previous = activityUpdate] in
+            await previous?.value
+            await activity.update(ActivityContent(state: state, staleDate: .now + 3600))
+        }
+    }
+
+    private func endActivity(finalState: DFUploadActivityAttributes.ContentState? = nil) {
+        guard let activity else {
+            if finalState != nil { endBackgroundTime() }
+            return
+        }
+        self.activity = nil
+        lastActivityState = nil
+        endingActivityID = activity.id
+        activityUpdate = Task { [previous = activityUpdate] in
+            await previous?.value
+            await activity.end(
+                finalState.map { ActivityContent(state: $0, staleDate: nil) },
+                dismissalPolicy: finalState == nil ? .immediate : .after(.now + 15)
+            )
+            if endingActivityID == activity.id {
+                endingActivityID = nil
+            }
+            if finalState != nil, uploads.isEmpty { endBackgroundTime() }
+        }
+    }
+
+    private func endBackgroundTime() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    private func currentContentState(isComplete: Bool) -> DFUploadActivityAttributes.ContentState {
+        DFUploadActivityAttributes.ContentState(
+            progress: cumulativeProgress,
+            uploadedCount: successfulCount,
+            totalCount: totalCount,
+            isComplete: isComplete
+        )
     }
 }
 

@@ -8,6 +8,10 @@ on:
       - ".github/workflows/tests.yml"
       - "Django Files/**"
       - "Django Files*/**"
+      - "UploadAndCopy/**"
+      - "DFUploadShared/**"
+      - "DFUploadWidget/**"
+      - "fastlane/**"
       - "Gemfile"
       - "Gemfile.lock"
 

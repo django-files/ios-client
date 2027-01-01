@@ -192,14 +192,20 @@ struct Django_FilesApp: App {
             .environmentObject(sessionManager)
             .environmentObject(biometricLockManager)
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active {
+                switch newPhase {
+                case .active:
                     DFAnalytics.logAppOpen()
                     biometricLockManager.checkAndLockIfNeeded()
                     if biometricLockManager.isLocked {
                         Task { await biometricLockManager.authenticate() }
                     }
-                } else if newPhase == .background {
+                    uploadProgressManager.appDidBecomeActive()
+                case .inactive:
+                    uploadProgressManager.appWillResignActive()
+                case .background:
                     biometricLockManager.recordBackgrounded()
+                @unknown default:
+                    break
                 }
             }
             .overlay {

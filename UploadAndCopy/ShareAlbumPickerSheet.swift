@@ -7,7 +7,7 @@ import SwiftUI
 
 struct ShareAlbumPickerSheet: View {
     let server: DjangoFilesSession?
-    @Binding var selectedAlbumIDs: [Int]
+    @Binding var selectedAlbums: [DFAlbum]
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -16,6 +16,7 @@ struct ShareAlbumPickerSheet: View {
     @State private var isLoading = false
     @State private var isSearching = false
     @State private var isCreating = false
+    @State private var creationTask: Task<Void, Never>?
 
     private var displayedAlbums: [DFAlbum] {
         searchText.isEmpty ? albums : searchResults
@@ -27,22 +28,26 @@ struct ShareAlbumPickerSheet: View {
         return displayedAlbums.contains { $0.name.lowercased() == trimmed.lowercased() }
     }
 
+    private func isSelected(_ album: DFAlbum) -> Bool {
+        selectedAlbums.contains { $0.id == album.id }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if searchText.isEmpty {
                     Section("Selected") {
-                        if displayedAlbums.filter({ selectedAlbumIDs.contains($0.id) }).isEmpty && !isLoading {
+                        if selectedAlbums.isEmpty && !isLoading {
                             Label("No album selected", systemImage: "photo.stack")
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(displayedAlbums.filter { selectedAlbumIDs.contains($0.id) }) { album in
+                            ForEach(selectedAlbums) { album in
                                 albumRow(album, isSelected: true)
                             }
                         }
                     }
 
-                    let unselected = displayedAlbums.filter { !selectedAlbumIDs.contains($0.id) }
+                    let unselected = displayedAlbums.filter { !isSelected($0) }
                     if !unselected.isEmpty {
                         Section("Recent Albums") {
                             ForEach(unselected) { album in
@@ -63,7 +68,7 @@ struct ShareAlbumPickerSheet: View {
                                 .frame(maxWidth: .infinity)
                         } else {
                             ForEach(displayedAlbums) { album in
-                                albumRow(album, isSelected: selectedAlbumIDs.contains(album.id))
+                                albumRow(album, isSelected: isSelected(album))
                             }
                             if displayedAlbums.isEmpty {
                                 Text("No albums found")
@@ -98,6 +103,7 @@ struct ShareAlbumPickerSheet: View {
                 }
             }
             .onAppear { loadRecentAlbums() }
+            .onDisappear { creationTask?.cancel() }
             .onChange(of: searchText) { _, newValue in
                 handleSearchChange(newValue)
             }
@@ -108,10 +114,10 @@ struct ShareAlbumPickerSheet: View {
     private func albumRow(_ album: DFAlbum, isSelected: Bool) -> some View {
         Button {
             withAnimation {
-                if selectedAlbumIDs.contains(album.id) {
-                    selectedAlbumIDs.removeAll { $0 == album.id }
+                if isSelected {
+                    selectedAlbums.removeAll { $0.id == album.id }
                 } else {
-                    selectedAlbumIDs.append(album.id)
+                    selectedAlbums.append(album)
                 }
             }
         } label: {
@@ -154,25 +160,21 @@ struct ShareAlbumPickerSheet: View {
               let serverInstance = server,
               let url = URL(string: serverInstance.url) else { return }
         isCreating = true
-        Task {
+        creationTask = Task {
             let api = DFAPI(url: url, token: serverInstance.token)
-            guard let _ = await api.createAlbum(name: name, selectedServer: serverInstance) else {
-                await MainActor.run { isCreating = false }
-                return
+            defer { isCreating = false }
+            guard await api.createAlbum(name: name, selectedServer: serverInstance) != nil,
+                  !Task.isCancelled,
+                  let response = try? await api.getAlbums(search: name, selectedServer: serverInstance),
+                  !Task.isCancelled,
+                  let newAlbum = response.albums.first(where: { $0.name == name }) else { return }
+            if !albums.contains(where: { $0.id == newAlbum.id }) {
+                albums.insert(newAlbum, at: 0)
             }
-            if let response = try? await api.getAlbums(search: name, selectedServer: serverInstance),
-               let newAlbum = response.albums.first(where: { $0.name == name }) {
-                await MainActor.run {
-                    if !albums.contains(where: { $0.id == newAlbum.id }) {
-                        albums.insert(newAlbum, at: 0)
-                    }
-                    selectedAlbumIDs.append(newAlbum.id)
-                    searchText = ""
-                    isCreating = false
-                }
-            } else {
-                await MainActor.run { isCreating = false }
+            if !isSelected(newAlbum) {
+                selectedAlbums.append(newAlbum)
             }
+            searchText = ""
         }
     }
 

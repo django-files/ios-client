@@ -18,6 +18,14 @@ struct ShareView: View {
     /// thumbnail once there are more images/videos than that to show.
     private let maxGridThumbnails = 6
 
+    private var albumLabel: Text {
+        switch viewModel.selectedAlbums.count {
+        case 0: Text("None")
+        case 1: Text(viewModel.selectedAlbums[0].name)
+        default: Text("\(viewModel.selectedAlbums.count) selected")
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 16) {
@@ -164,7 +172,7 @@ struct ShareView: View {
                         viewModel.showAlbumPicker = true
                     } label: {
                         HStack {
-                            Text(viewModel.selectedAlbumIDs.isEmpty ? "None" : "\(viewModel.selectedAlbumIDs.count) selected")
+                            albumLabel
                                 .lineLimit(1)
                                 .foregroundColor(.primary)
                             Spacer()
@@ -218,7 +226,7 @@ struct ShareView: View {
                         .frame(maxWidth: .infinity, minHeight: 42)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!viewModel.isShareEnabled || viewModel.isLoading)
+                .disabled(!viewModel.isShareEnabled || viewModel.isLoading || viewModel.selectedSession == nil)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -230,7 +238,7 @@ struct ShareView: View {
             }
         }
         .sheet(isPresented: $viewModel.showAlbumPicker) {
-            ShareAlbumPickerSheet(server: viewModel.selectedSession, selectedAlbumIDs: $viewModel.selectedAlbumIDs)
+            ShareAlbumPickerSheet(server: viewModel.selectedSession, selectedAlbums: $viewModel.selectedAlbums)
         }
         .fullScreenCover(item: $videoPlayerTarget) { target in
             VideoPreviewPlayer(url: target.url)
@@ -328,12 +336,15 @@ class ShareViewModel: ObservableObject {
     @Published var stripExif: Bool = false
     @Published var stripGps: Bool = false
     @Published var isImageUpload: Bool = false
-    @Published var selectedAlbumIDs: [Int] = []
+    @Published var selectedAlbums: [DFAlbum] = []
     @Published var showAlbumPicker: Bool = false
 
     weak var shareViewController: ShareViewController?
     
     func selectSession(_ session: DjangoFilesSession) {
+        if selectedSession?.persistentModelID != session.persistentModelID {
+            selectedAlbums.removeAll()
+        }
         selectedSession = session
     }
     
